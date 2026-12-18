@@ -1,0 +1,70 @@
+name: Bug report
+description: Report a reproducible problem with Cross-Review.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please remove API keys, tokens, and private content.
+        For security issues, use the private vulnerability reporting link in [SECURITY.md](../../SECURITY.md) instead.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the request or a minimal example, the active mode, and the review configuration.
+      placeholder: |
+        1. Start a new session in Cross-Review mode
+        2. Configure reviewers with ...
+        3. Send ...
+    validations:
+      required: true
+
+  - type: input
+    id: dsh-version
+    attributes:
+      label: DSH version
+      placeholder: 0.3.0-rc.2
+    validations:
+      required: true
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Cross-Review version
+      placeholder: 0.1.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: Reviewer routes, maxRounds, blockOn, and any relevant profile overrides. Redact account details if needed.
+      render: yaml
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or screenshots
+      description: Paste errors, reviewer verdicts, or the /cross-review status. Redact secrets.
+      render: text
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: I removed API keys, tokens, and private data from this report.
+          required: true

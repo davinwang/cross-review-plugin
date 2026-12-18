@@ -4,11 +4,29 @@
   "private": true,
   "license": "MPL-2.0",
   "type": "module",
-  "description": "Cross-Review agent mode for DeepSeek Harness: independent multi-model reviewer subagents cross-examine the main agent's final answer with it until findings are resolved or the round limit is reached.",
+  "description": "Cross-Review agent mode for DeepSeek Harness: independent read-only reviewer subagents examine the main agent's final answer until findings are resolved or the round limit is reached.",
   "author": "Davin Wang <davin.wang@live.com>",
   "repository": {
     "type": "git",
     "url": "https://github.com/davinwang/cross-review-plugin.git"
+  },
+  "homepage": "https://github.com/davinwang/cross-review-plugin#readme",
+  "bugs": {
+    "url": "https://github.com/davinwang/cross-review-plugin/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cross-review",
+    "code-review",
+    "ai-agent",
+    "multi-agent",
+    "agent-mode"
+  ],
+  "scripts": {
+    "check": "node --check index.js && node --check lib/cross-review.js && node --check test/cross-review.test.mjs && node --check test/manifest.test.mjs && node --check test/integration/harness.mjs",
+    "test": "node --test \"test/*.test.mjs\""
   },
   "exports": {
     ".": "./index.js",
@@ -22,9 +40,13 @@
     "locale/*.json",
     "docs",
     "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "LICENSE",
     "icon.svg"
   ],
   "engines": {
+    "node": ">=24",
     "dsh": "^0.3.0-rc.2"
   },
   "dsh": {
