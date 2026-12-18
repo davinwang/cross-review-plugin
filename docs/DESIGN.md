@@ -454,9 +454,9 @@ cross-review-plugin/
    - 主 Agent 首答 → 审阅者返回 revise + finding → 主 Agent 被 steer 并修订 → 审阅者复核 approve → 回合关闭 → 通知注入；
    - 达到上限的分支保留未解决分歧；
    - 审阅者失败时主回答不被阻塞。
-5. **UI/UX**：本环境无浏览器控制能力；模式卡片与 Plugin Manager 详情的实际渲染无法截图验证，需在 GUI 中由用户确认；插件内不依赖任何客户端包，无需构建前端。
+5. **UI/UX**：模式卡片与 Plugin Manager 详情的实际渲染尚未自动化验证，需在 GUI 中确认；插件内不依赖任何客户端包，无需构建前端。
 
-### 9.1 本机验证记录（2026-12-18，DSH 0.3.0-rc.2 / Desktop）
+### 9.1 验证记录（2026-12-18，DSH 0.3.0-rc.2 / Desktop）
 
 已执行并通过：
 
@@ -473,12 +473,12 @@ cross-review-plugin/
   - `/cross-review`、`/cross-review models` 可用；`/cross-review set ...` 经 configEditor 成功写入 profile patch（验证了 `reasoningEffort` 的持久化）。
 - **只读审阅者**：审查轮次正常完成 `structured_output` 调用；每 Agent 的 restriction、guard、persona 覆盖均在隔离 profile 的完整 Cross-Review preset 下验证通过；guard 的允许/拒绝规则由单元测试覆盖。
 
-尚未由本环境验证：
+尚未覆盖的验证项：
 
 - 真实辅助模型 provider（需要用户密钥/账号）下的回答质量与延迟；测试使用脚本化模型，仅验证编排与协议。
-- Desktop GUI 中模式选择卡片、Plugin Manager 详情页、`/cross-review` 提示的实际渲染与交互（无浏览器控制能力）；需在 GUI 中新开会话选择 Cross-Review 后确认。
-- 安装后 Desktop profile 的宿主进程运行态（本环境通过隔离 profile 验证完整 preset 组合可挂载；Desktop 新会话实际体验待确认）。
-- Feature Request 已准备为 [FEATURE-REQUEST-preset-hide.md](./FEATURE-REQUEST-preset-hide.md)，但本环境没有已认证的 GitHub 会话（无 `gh` CLI / token），**尚未实际提交**到 DSH Discussions；需要用户在 GitHub 上发布，发布后的链接可补到文档中。
+- Desktop GUI 中模式选择卡片、Plugin Manager 详情页、`/cross-review` 提示的实际渲染与交互；需在 GUI 中新开会话选择 Cross-Review 后确认。
+- 安装后 Desktop profile 的宿主进程运行态（隔离 profile 已验证完整 preset 组合可挂载；Desktop 新会话的实际体验待确认）。
+- Feature Request 草稿见 [FEATURE-REQUEST-preset-hide.md](./FEATURE-REQUEST-preset-hide.md)；如需提交到 DSH Discussions，可在该草稿基础上发布。
 
 ## 10. 后续演进方向
 

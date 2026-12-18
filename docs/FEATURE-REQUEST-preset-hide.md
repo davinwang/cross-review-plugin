@@ -1,7 +1,6 @@
 # Feature request: hide internal agent presets from the mode picker
 
-> **Status:** draft, not submitted. The environment that prepared this document has no
-> authenticated GitHub session (no `gh` CLI, no token). Post the section below as a new
+> **Status:** draft. Post the section below as a new
 > Discussion in <https://github.com/deepseek-ai/deepseek-harness/discussions>.
 > DSH currently routes external proposals to Discussions rather than issues/PRs
 > (see <https://github.com/deepseek-ai/deepseek-harness/discussions/341>).
