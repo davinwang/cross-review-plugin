@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Cross-Review 交叉审查",
+    "description": "在标准模式、创造模式旁新增 Cross-Review 模式。在模式选择器中选择后，主 Agent 每次给出最终回答，都会由使用你所配置模型的独立只读审阅子 Agent 审查；审阅意见反馈给主 Agent，主 Agent 逐条采纳或反驳，审阅者再逐条复核，最多进行 1 + maxRounds 轮审阅（默认追加 2 轮）。用 /cross-review set provider/model[@effort][, ...] 配置审阅模型，用 /cross-review models 查看可用模型，用 /cross-review maxrounds N 调整轮数上限，用 /cross-review on|off 开关审查。每个被审阅的回合都会产生额外的模型调用，并把用户请求、最近上下文和最终回答发送给配置的审阅模型 provider。审阅者只能读取工作区（read、glob、grep）。其他模式不受影响。"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "cross-review-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MPL-2.0",
+  "type": "module",
+  "description": "Cross-Review agent mode for DeepSeek Harness: independent multi-model reviewer subagents cross-examine the main agent's final answer with it until findings are resolved or the round limit is reached.",
+  "author": "Davin Wang <davin.wang@live.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/davinwang/cross-review-plugin.git"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib/*.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "README.md",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

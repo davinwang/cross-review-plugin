@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Cross-Review",
+    "description": "Adds a Cross-Review agent mode alongside Standard and Creator. Select Cross-Review in the mode picker; after each final answer, independent read-only reviewer subagents using the models you configure examine it, feed findings back to the main agent, and cross-examine the main agent's accept/reject response with it for up to 1 + maxRounds review rounds (default 2 follow-up rounds). Configure routes with /cross-review set provider/model[@effort][, ...], list models with /cross-review models, set the limit with /cross-review maxrounds N, and toggle with /cross-review on|off. Every reviewed turn makes extra model calls and sends the user request, recent context, and final answer to the configured reviewer providers. Reviewers can only read the workspace (read, glob, grep). Other modes are unaffected."
+  }
+}
