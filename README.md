@@ -192,7 +192,7 @@ $env:ELECTRON_RUN_AS_NODE='1'
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/integration/harness.mjs
 ```
 
-Scenario switches: `XR_TEST_REVIEWER=accept|never|approve`, `XR_TEST_MAX_ROUNDS=0..5`, `XR_TEST_REVIEWERS=2`, `XR_TEST_AUTO=1`, `XR_TEST_PERSIST=1`. The harness only touches `.xr-test/` and does not change your DSH profile.
+Scenario switches: `XR_TEST_REVIEWER=accept|never|approve|hang|malformed`, `XR_TEST_MAX_ROUNDS=0..5`, `XR_TEST_REVIEWERS=2`, `XR_TEST_AUTO=1`, `XR_TEST_PERSIST=1`. `hang` tests reviewer timeout/disposal, and `malformed` tests rejection of a schema-invalid text fallback verdict. The harness only touches `.xr-test/` and does not change your DSH profile.
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for contribution guidelines and [docs/DESIGN.md](./docs/DESIGN.md) for the design and internals. Related plugins and research are collected in [docs/RELATED-WORK.md](./docs/RELATED-WORK.md).
 

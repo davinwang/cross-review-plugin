@@ -2,12 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  ACTIVATION_ABORTED,
   DEFAULT_CONFIG,
   REVIEWER_ALLOWED_TOOLS,
   ROUND1_OUTPUT_SCHEMA,
   ROUNDN_OUTPUT_SCHEMA,
   analyzeRound,
   applyVerdict,
+  awaitActivationResult,
   boundSummary,
   buildFeedbackPrompt,
   buildNotice,
@@ -22,6 +24,7 @@ import {
   parseRouteToken,
   readStructuredResult,
   reviewerToolGuard,
+  validateVerdict,
 } from '../lib/cross-review.js'
 
 test('parseRouteToken splits provider at the first slash and keeps model slashes', () => {
@@ -213,23 +216,139 @@ test('applyVerdict assigns stable ids, tracks responses, and continues new ids',
   assert.equal(later.A3.status, 'resolved')
 })
 
-test('applyVerdict fails closed for invalid shapes and unknown statuses', () => {
+test('validateVerdict enforces the schema for the reviewer round', () => {
+  const validRound1 = {
+    decision: 'revise',
+    summary: 'summary',
+    issues: [{ severity: 'blocker', title: 'title', detail: 'detail', evidence: 'evidence', suggestion: 'suggestion' }],
+  }
+  const validRoundN = {
+    decision: 'approve',
+    summary: 'summary',
+    responses: [{ issueId: 'A1', status: 'resolved', reason: 'fixed' }],
+    newIssues: [],
+  }
+
+  assert.equal(validateVerdict(validRound1, 0), true)
+  assert.equal(validateVerdict(validRoundN, 1), true)
+  assert.equal(validateVerdict(validRound1, 1), false)
+  assert.equal(validateVerdict(validRoundN, 0), false)
+
+  for (const invalid of [
+    null,
+    [],
+    'nope',
+    { decision: 'approve' },
+    { decision: 'approve', summary: '', issues: 'not-an-array' },
+    { decision: 'approve', summary: '', issues: [{ severity: 'blocker', title: 'title' }] },
+    { decision: 'approve', summary: '', issues: [{ severity: 'critical', title: 'title', detail: 'detail' }] },
+    { decision: 'approve', summary: '', issues: [], extra: true },
+  ]) {
+    assert.equal(validateVerdict(invalid, 0), false, JSON.stringify(invalid))
+  }
+  assert.equal(validateVerdict({
+    ...validRoundN,
+    responses: [{ issueId: 'A1', status: 'maybe', reason: 'reason' }],
+  }, 1), false)
+  assert.equal(validateVerdict({
+    ...validRoundN,
+    newIssues: [{ severity: 'blocker', title: 'title', detail: 'detail', evidence: 5 }],
+  }, 1), false)
+})
+
+test('applyVerdict rejects verdicts that do not match the round schema', () => {
   assert.equal(applyVerdict([], null, { key: 'A', round: 0 }), null)
   assert.equal(applyVerdict([], 'nope', { key: 'A', round: 0 }), null)
 
-  const first = applyVerdict([], { decision: 'maybe', summary: '', issues: [{ severity: 'weird', title: '', detail: '' }] }, { key: 'B', round: 0 })
+  const first = applyVerdict([], {
+    decision: 'revise',
+    summary: '',
+    issues: [{ severity: 'major', title: '', detail: '' }],
+  }, { key: 'B', round: 0 })
   assert.equal(first.decision, 'revise')
   assert.equal(first.issues[0].severity, 'major')
   assert.equal(first.issues[0].title, 'Untitled finding')
   assert.equal(first.issues[0].id, 'B1')
 
-  const next = applyVerdict(first.issues, {
+  assert.equal(applyVerdict(first.issues, {
     decision: 'revise',
     summary: '',
     responses: [{ issueId: 'B1', status: 'probably-fine', reason: 'meh' }],
     newIssues: [],
-  }, { key: 'B', round: 1 })
-  assert.equal(next.issues[0].status, 'unresolved')
+  }, { key: 'B', round: 1 }), null)
+
+  // The text fallback is not validated by DSH. A partial JSON verdict must not
+  // become an approval just because it parsed.
+  const fallback = readStructuredResult({
+    output: [{ type: 'text', text: 'The review could not complete. {"decision":"approve"}' }],
+  })
+  assert.deepEqual(fallback, { decision: 'approve' })
+  assert.equal(applyVerdict([], fallback, { key: 'A', round: 0 }), null)
+})
+
+test('applyVerdict accepts a complete verdict parsed from the text fallback', () => {
+  const fallback = readStructuredResult({
+    output: [{
+      type: 'text',
+      text: '```json\n{"decision":"revise","summary":"needs work","issues":[{"severity":"major","title":"gap","detail":"missing test"}]}\n```',
+    }],
+  })
+  const applied = applyVerdict([], fallback, { key: 'A', round: 0, maxIssues: 5 })
+  assert.equal(applied.decision, 'revise')
+  assert.deepEqual(applied.issues.map((issue) => issue.id), ['A1'])
+})
+
+test('awaitActivationResult stops a published activation when its signal aborts', async () => {
+  const controller = new AbortController()
+  let disposed = 0
+  const pending = awaitActivationResult(
+    { result: new Promise(() => {}) },
+    controller.signal,
+    () => { disposed += 1 },
+  )
+  controller.abort()
+  assert.equal(await pending, ACTIVATION_ABORTED)
+  assert.equal(disposed, 1)
+})
+
+test('awaitActivationResult disposes immediately for an already-aborted signal', async () => {
+  const controller = new AbortController()
+  controller.abort()
+  let disposed = 0
+  const outcome = await awaitActivationResult(
+    { result: new Promise(() => {}) },
+    controller.signal,
+    () => { disposed += 1 },
+  )
+  assert.equal(outcome, ACTIVATION_ABORTED)
+  assert.equal(disposed, 1)
+})
+
+test('awaitActivationResult handles a late result rejection after an early abort', async () => {
+  const controller = new AbortController()
+  controller.abort()
+  let disposed = 0
+  const outcome = await awaitActivationResult(
+    { result: Promise.reject(new Error('late reviewer failure')) },
+    controller.signal,
+    () => { disposed += 1 },
+  )
+  assert.equal(outcome, ACTIVATION_ABORTED)
+  assert.equal(disposed, 1)
+  await new Promise((resolve) => setImmediate(resolve))
+})
+
+test('awaitActivationResult returns a completed result without disposing', async () => {
+  const controller = new AbortController()
+  let disposed = 0
+  const outcome = await awaitActivationResult(
+    { result: Promise.resolve('done') },
+    controller.signal,
+    () => { disposed += 1 },
+  )
+  assert.equal(outcome, 'done')
+  controller.abort()
+  assert.equal(disposed, 0)
 })
 
 test('analyzeRound converges only when every responding reviewer approves without open blocking findings', () => {

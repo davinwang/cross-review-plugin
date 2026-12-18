@@ -250,7 +250,7 @@ steer 消息的 source 为 `{ kind: 'cross-review', form: 'notice', summary }`�
 - 不传 `agentPreset`：审阅者继承父 Agent 当前的 `cross-review` preset revision；这样模式选择器只出现一张卡片。审阅者在 `agent/created` 时由 `childId` 精确识别并即时收窄为只读。
 - 审阅者名称形如 `xr-<8位随机>-r<round>-<A|B|...>`，符合 DSH 的 agent 名称规则并保证同父下唯一；
 - 并行启动所有审阅者（受 `maxActiveSubagents` 槽位与 `maxReviewers` 限制）；
-- 超时：`reviewerTimeoutMs`（默认 180s）；超时通过 AbortSignal 取消该审阅者；
+- 超时：`reviewerTimeoutMs`（默认 180s）；超时会中止启动阶段，并对已发布的审阅者调用 `activation.dispose()` 终止运行（DSH 的 activation `signal` 只负责发布前取消）；
 - 返回 `SubagentResult`：优先读取 `result.structured`；缺失时尝试从 `result.output` 文本中解析 JSON；仍失败则视为该审阅者本轮失败；
 - 审阅子会话保留在 subagent catalog 中，用户可在 Subagent 树/会话中查看其完整推理与工具使用（透明可审计）。
 
@@ -387,7 +387,7 @@ steer 消息的 source 为 `{ kind: 'cross-review', form: 'notice', summary }`�
 - **模型路由不可用 / 审阅者超时 / 结构化输出缺失**：该审阅者本轮记为失败；不阻塞主回答。
 - **全部审阅者失败**：跳过本轮审查，给出通知；主回答保持原样。
 - **部分失败**：以成功者决定收敛；失败者未关闭的 blocking finding 在通知中列为 `unverified`。
-- **用户中断**：`turn-stopping` 的 `signal` 会被转发给审阅者；abort 后不 steer、不注入通知，清理 run。
+- **用户中断**：`turn-stopping` 的 `signal` 会被转发；运行中的审阅者通过 `activation.dispose()` 停止；abort 后不 steer、不注入通知，清理 run。
 - **配置错误**（非法 reviewers 被丢弃、maxRounds 越界被 clamp）：`normalizeConfig` 容错；非法条目忽略并可通过 `/cross-review status` 发现实际生效配置。
 - **主 Agent 在质证中途调用工具/切换模型/被取消**：steer 进入同一 turn 的下一个 step；turn 结束时由状态机按 turn 号与 phase 判断；新 turn 到达时旧 run 被清理。
 - **子 Agent 嵌套**：只审查 subagent 树根；主 Agent 自己委派的普通子 Agent（继承 cross-review preset）不会被递归审查，也不会被误施加审阅者限制（它们不在 reviewer 集合中）。审阅者自身继承 cross-review preset，但它的 `turn-stopping` 因不是树根而被跳过。
@@ -423,7 +423,7 @@ cross-review-plugin/
 ├── package.json            # bundle 清单：dsh.bundle.patch、dsh.client 无、exports、engines
 ├── cordis.patch.yml        # Host 插件行 + 一个 Cross-Review agent preset 声明
 ├── index.js                # Host 插件：事件订阅、审阅编排、/cross-review 命令
-├── lib/cross-review.js     # 纯逻辑：配置归一化、数据提取、schema、prompt、verdict 解析、收敛判定
+├── lib/cross-review.js     # 无 DSH 依赖的共享逻辑：配置归一化、数据提取、schema 校验、prompt、verdict 解析、收敛判定、activation abort/dispose 辅助
 ├── locale/en.json, zh.json # Plugin Manager 显示标题/描述
 ├── icon.svg                # 原创图标
 ├── README.md               # 安装与使用
@@ -460,7 +460,7 @@ cross-review-plugin/
 
 已执行并通过：
 
-- **单元测试**：`node test/cross-review.test.mjs`（18 项）全部通过，覆盖配置解析、回合数据提取、verdict/issue 生命周期、收敛判定、轮次决策、prompt/notice 构造、JSON 回退解析、审阅者只读工具白名单。
+- **单元测试**：`node test/cross-review.test.mjs`（24 项）全部通过，覆盖配置解析、回合数据提取、verdict schema 校验与 issue 生命周期、收敛判定、轮次决策、prompt/notice 构造、JSON 回退解析、activation abort/dispose、审阅者只读工具白名单。
 - **安装**：`plugin_manager install_bundle` 返回 `application: applied`、`warnings: []`；单 preset 改造后经 `plugin_manager set_bundle` 重新组合复核：`list_plugins` 中只有 `cross-review`、`preset-cross-review` 两行（均 `active`），原 `preset-cross-reviewer` 行已从运行 profile 移除；Config 目录中 Agent preset 行从 7 个降为 6 个，只新增 `preset-cross-review`。
 - **隔离 profile 端到端**（`test/integration/harness.mjs`，`dsh-base` + 本 bundle + 完整 Cross-Review preset 组合 + 脚本化假 LLM；不修改 Desktop profile）：
   - 通过路径：审阅者首轮 `revise` + blocker → 主 Agent 收到 steer 并修订 → 复核 `approve` → 回合正常关闭；审阅者 2 次调用、主 Agent 2 次调用，通知 Summary 为 `resolved`；
@@ -468,6 +468,8 @@ cross-review-plugin/
   - `maxRounds=0`：首轮意见直接交主 Agent 定稿，不再复核；通知 `unresolved`；
   - 首轮直接通过：主 Agent 1 次调用、审阅者 1 次调用、不产生 steer，通知 `approved`；
   - 双审阅者：同一轮并行 2 个审阅子 Agent，四条 `subagent/catalog` 记录（2 轮 × 2 人），两个 finding id 均被主 Agent 逐条回应；
+  - 审阅者挂起（`XR_TEST_REVIEWER=hang`、`reviewerTimeoutMs=5000`）：超时后已发布的审阅激活被 `dispose()`，其模型流收到 abort，主回合正常结束，通知为 `failed`；
+  - 畸形 verdict（`XR_TEST_REVIEWER=malformed`，审阅者文本中只有 `{"decision":"approve"}`）：schema 校验拒绝，审阅者记为不可用，不产生通过或 steer，通知为 `failed`；
   - 自动选择：`reviewers: []` 时从模型目录中选中与主模型不同 model id 的备份模型并完成审查/质证；
   - 单模式：roster 只有 `cross-review`，没有内部 `cross-reviewer` 卡片；审阅者子会话请求的工具只有 `glob`、`grep`、`read`、`structured_output`，且系统提示使用审阅者 persona、不再包含主 Agent 的“回答会被审查”persona；
   - `/cross-review`、`/cross-review models` 可用；`/cross-review set ...` 经 configEditor 成功写入 profile patch（验证了 `reasoningEffort` 的持久化）。

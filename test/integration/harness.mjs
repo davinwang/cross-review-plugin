@@ -26,7 +26,10 @@ const PROFILE_DIR = path.join(TEST_HOME, 'profiles', PROFILE)
 const WORKSPACE = path.join(ROOT, '.xr-test', 'workspace')
 const OVERLAY = path.join(ROOT, '.xr-test', 'overlay.yml')
 const MAX_ROUNDS = process.env.XR_TEST_MAX_ROUNDS ?? '1'
-const REVIEWER_SCRIPT = process.env.XR_TEST_REVIEWER ?? 'accept' // accept | never | approve
+const REVIEWER_SCRIPT = process.env.XR_TEST_REVIEWER ?? 'accept' // accept | never | approve | hang | malformed
+const HANG = REVIEWER_SCRIPT === 'hang'
+const MALFORMED_VERDICT = REVIEWER_SCRIPT === 'malformed'
+const FAILING_REVIEWER = HANG || MALFORMED_VERDICT
 const MULTI_REVIEWERS = process.env.XR_TEST_REVIEWERS === '2'
 const AUTO_SELECT = process.env.XR_TEST_AUTO === '1'
 const PROFILE_LINK = path.join(PROFILE_DIR, 'node_modules', 'cross-review-plugin')
@@ -74,7 +77,7 @@ function writeProfile() {
   config:
     enabled: true
 ${reviewersYaml}    maxRounds: ${MAX_ROUNDS}
-    reviewerTimeoutMs: 30000
+    reviewerTimeoutMs: ${HANG ? 5000 : 30000}
 `)
 
   const autoDisabledYaml = AUTO_SELECT
@@ -149,6 +152,9 @@ function makeFakeAdapter() {
       return { kind: 'text', text: 'Initial answer: 2 + 2 = 5.' }
     }
     if (typeof options.provider === 'string' && options.provider.startsWith('fake-review')) {
+      if (MALFORMED_VERDICT) {
+        return { kind: 'text', text: 'The review could not complete. {"decision":"approve"}' }
+      }
       const round = Number((prompt.match(/REVIEW_ROUND: (\d+)/u) ?? [])[1] ?? '1')
       if (round === 1 && REVIEWER_SCRIPT === 'approve') {
         return { kind: 'tool-call', args: { decision: 'approve', summary: 'No blocking findings in this test script.', issues: [] } }
@@ -210,22 +216,47 @@ function makeFakeAdapter() {
     },
     async *stream(options) {
       const index = ++call
-      const payload = decide(options)
       const isReviewer = typeof options.provider === 'string' && options.provider.startsWith('fake-review')
       const systemText = [
         typeof options.system === 'string' ? options.system : '',
         ...(Array.isArray(options.messages) ? options.messages.filter((message) => message?.role === 'system').map((message) => textOfMessages([message])) : []),
       ].join('\n')
+      const details = isReviewer ? {
+        tools: (Array.isArray(options.tools) ? options.tools : []).map((tool) => tool?.name).filter(Boolean).sort(),
+        reviewerPersona: systemText.includes('You are an independent reviewer agent. You did not produce'),
+        mainPersona: systemText.includes('Your final answers in this session are independently reviewed'),
+      } : {}
+      const promptChars = textOfMessages(options.messages).length
+      if (HANG && isReviewer) {
+        const entry = { index, provider: options.provider, kind: 'hang', promptChars, ...details, aborted: false }
+        trace.push(entry)
+        await new Promise((resolve) => {
+          if (options.signal?.aborted) {
+            entry.aborted = true
+            resolve()
+            return
+          }
+          let timer
+          const finish = (aborted) => {
+            if (timer !== undefined) clearTimeout(timer)
+            options.signal?.removeEventListener('abort', onAbort)
+            entry.aborted = aborted
+            resolve()
+          }
+          const onAbort = () => finish(true)
+          timer = setTimeout(() => finish(false), 20000)
+          if (typeof timer.unref === 'function') timer.unref()
+          options.signal?.addEventListener('abort', onAbort, { once: true })
+        })
+        return
+      }
+      const payload = decide(options)
       trace.push({
         index,
         provider: options.provider,
         kind: payload.kind,
-        promptChars: textOfMessages(options.messages).length,
-        ...(isReviewer ? {
-          tools: (Array.isArray(options.tools) ? options.tools : []).map((tool) => tool?.name).filter(Boolean).sort(),
-          reviewerPersona: systemText.includes('You are an independent reviewer agent. You did not produce'),
-          mainPersona: systemText.includes('Your final answers in this session are independently reviewed'),
-        } : {}),
+        promptChars,
+        ...details,
       })
       for (const chunk of nextChunks(payload, index)) {
         if (options.signal?.aborted) break
@@ -315,11 +346,11 @@ async function main() {
   const expectsApproved = REVIEWER_SCRIPT === 'approve'
   const expectsResolved = REVIEWER_SCRIPT === 'accept' && maxRounds >= 1
   const reviewerCount = MULTI_REVIEWERS ? 2 : 1
-  const reviewRounds = expectsApproved ? 1 : expectsResolved ? 2 : 1 + maxRounds
+  const reviewRounds = FAILING_REVIEWER ? 1 : expectsApproved ? 1 : expectsResolved ? 2 : 1 + maxRounds
   const expectedReviewCalls = reviewerCount * reviewRounds
-  const expectedMainCalls = expectsApproved ? 1 : expectsResolved ? 2 : maxRounds + 2
-  const expectedFeedback = expectsApproved ? 0 : expectsResolved ? 1 : maxRounds + 1
-  const finalSection = expectsApproved ? 'Initial answer' : expectsResolved ? 'Cross-review response' : 'Cross-review summary'
+  const expectedMainCalls = FAILING_REVIEWER ? 1 : expectsApproved ? 1 : expectsResolved ? 2 : maxRounds + 2
+  const expectedFeedback = FAILING_REVIEWER ? 0 : expectsApproved ? 0 : expectsResolved ? 1 : maxRounds + 1
+  const finalSection = expectsApproved || FAILING_REVIEWER ? 'Initial answer' : expectsResolved ? 'Cross-review response' : 'Cross-review summary'
   console.log('\n--- ASSERTIONS ---')
   const check = (name, ok, detail = '') => {
     console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`)
@@ -327,18 +358,22 @@ async function main() {
   }
   check('mode roster shows only Cross-Review (no internal reviewer preset)', presetIds.includes('cross-review') && !presetIds.includes('cross-reviewer'), presetIds.join(','))
   check('cross-review feedback was steered into the main Agent', crossMessages.length === expectedFeedback, `count=${crossMessages.length}, expected=${expectedFeedback}`)
-  check('main Agent produced the expected answer', expectsApproved
+  check('main Agent produced the expected answer', expectsApproved || FAILING_REVIEWER
     ? /Initial answer: 2 \+ 2 = 5/u.test(assistantTexts.join('\n'))
     : expectsResolved
       ? /Revised answer: 2 \+ 2 = 4/u.test(assistantTexts.join('\n'))
       : /(?:Revised|Final) answer: 2 \+ 2 = 4/u.test(assistantTexts.join('\n')))
-  check('main Agent ended with the expected cross-review section', assistantTexts.join('\n').includes(finalSection), finalSection)
-  check('final answer states the expected result', expectsApproved ? /2 \+ 2 = 5/u.test(finalText) : /2 \+ 2 = 4/u.test(finalText), JSON.stringify(finalText.slice(0, 120)))
+  check('main Agent ended with the expected cross-review section', FAILING_REVIEWER
+    ? !assistantTexts.join('\n').includes('Cross-review')
+    : assistantTexts.join('\n').includes(finalSection), FAILING_REVIEWER ? 'no review section' : finalSection)
+  check('final answer states the expected result', expectsApproved || FAILING_REVIEWER ? /2 \+ 2 = 5/u.test(finalText) : /2 \+ 2 = 4/u.test(finalText), JSON.stringify(finalText.slice(0, 120)))
   const inbox = agent.inbox.nextStep
   const notice = inbox.find((message) => message.source?.kind === 'cross-review')
   check('post-turn notice is parked in the next-step inbox', notice !== undefined, notice?.source?.summary ?? '(none)')
   if (notice !== undefined) console.log('NOTICE CONTENT:\n' + textOfMessages([{ content: notice.content }]))
-  check('notice reports the expected outcome', expectsResolved || expectsApproved
+  check('notice reports the expected outcome', FAILING_REVIEWER
+    ? /unavailable/u.test(notice?.source?.summary ?? '')
+    : expectsResolved || expectsApproved
     ? /resolved|approved/u.test(notice?.source?.summary ?? '')
     : /unresolved|unavailable/u.test(notice?.source?.summary ?? ''), notice?.source?.summary ?? '')
   let descendants = []
@@ -361,6 +396,14 @@ async function main() {
       && entry.tools.every((name) => REVIEWER_ALLOWED_TOOLS.includes(name))), JSON.stringify(reviewerTools))
   check('reviewer children use the reviewer persona, not the main persona', reviewerEntries.length > 0
     && reviewerEntries.every((entry) => entry.reviewerPersona === true && entry.mainPersona === false), JSON.stringify(reviewerEntries.map((entry) => ({ reviewerPersona: entry.reviewerPersona, mainPersona: entry.mainPersona }))))
+  if (HANG) {
+    check('timed-out reviewer was aborted and disposed', reviewerEntries.length === expectedReviewCalls
+      && reviewerEntries.every((entry) => entry.aborted === true), JSON.stringify(reviewerEntries.map((entry) => ({ kind: entry.kind, aborted: entry.aborted }))))
+  }
+  if (MALFORMED_VERDICT) {
+    check('schema-invalid fallback verdict was rejected', reviewerEntries.every((entry) => entry.kind === 'text')
+      && /unavailable/u.test(notice?.source?.summary ?? ''), notice?.source?.summary ?? '')
+  }
   console.log('TRACE:', JSON.stringify(trace))
 
   const command = (ctx.commands.list(agent) ?? []).find((entry) => entry.name === 'cross-review')

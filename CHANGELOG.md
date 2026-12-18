@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Reviewer timeouts and turn cancellation now dispose published reviewer activations instead of relying on a pre-publication abort signal, so a hung reviewer cannot keep the main turn open.
+- Verdicts returned through the text JSON fallback are validated against the reviewer schema; partial or malformed JSON can no longer become an approval.
+
+### Added
+
+- Unit coverage for verdict schema validation and activation abort/disposal, plus `hang` and `malformed` integration-harness scenarios.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

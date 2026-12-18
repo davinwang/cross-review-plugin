@@ -18,12 +18,14 @@
  */
 import { randomUUID } from 'node:crypto'
 import {
+  ACTIVATION_ABORTED,
   REVIEWER_PERSONA,
   ROUND1_OUTPUT_SCHEMA,
   ROUNDN_OUTPUT_SCHEMA,
   SOURCE_KIND,
   analyzeRound,
   applyVerdict,
+  awaitActivationResult,
   boundSummary,
   buildFeedbackPrompt,
   buildNotice,
@@ -309,6 +311,16 @@ export function apply(ctx, rawConfig) {
     if (typeof timer.unref === 'function') timer.unref()
 
     let activation
+    let disposePromise
+    const disposeActivation = () => {
+      if (activation === undefined) return Promise.resolve()
+      if (disposePromise === undefined) {
+        disposePromise = Promise.resolve()
+          .then(() => activation.dispose())
+          .catch(() => undefined)
+      }
+      return disposePromise
+    }
     const childId = randomUUID()
     reviewerAgentIds.add(childId)
     try {
@@ -327,7 +339,8 @@ export function apply(ctx, rawConfig) {
           : { provider: reviewer.route.provider, model: reviewer.route.model, reasoningEffort: reviewer.route.reasoningEffort },
         outputSchema,
       })
-      const result = await activation.result
+      const result = await awaitActivationResult(activation, controller.signal, disposeActivation)
+      if (result === ACTIVATION_ABORTED) return { ok: false, failure: 'reviewer cancelled or timed out' }
       if (controller.signal.aborted) return { ok: false, failure: 'reviewer cancelled or timed out' }
       const raw = readStructuredResult(result)
       if (raw === undefined) return { ok: false, failure: describeFailure(result) }
@@ -336,7 +349,7 @@ export function apply(ctx, rawConfig) {
         round: followUp ? round : 0,
         maxIssues: config.maxIssues,
       })
-      if (applied === null) return { ok: false, failure: 'reviewer returned an unusable verdict' }
+      if (applied === null) return { ok: false, failure: 'reviewer returned a verdict that does not match the required schema' }
       return { ok: true, applied }
     } catch (error) {
       if (controller.signal.aborted || signal.aborted) return { ok: false, failure: 'reviewer cancelled or timed out' }
@@ -345,13 +358,7 @@ export function apply(ctx, rawConfig) {
       clearTimeout(timer)
       signal.removeEventListener('abort', forwardAbort)
       reviewerAgentIds.delete(childId)
-      if (activation !== undefined) {
-        try {
-          await activation.dispose()
-        } catch {
-          // Teardown failures must not turn a captured result into an error.
-        }
-      }
+      await disposeActivation()
     }
   }
 

@@ -192,7 +192,7 @@ $env:ELECTRON_RUN_AS_NODE='1'
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/integration/harness.mjs
 ```
 
-场景开关：`XR_TEST_REVIEWER=accept|never|approve`、`XR_TEST_MAX_ROUNDS=0..5`、`XR_TEST_REVIEWERS=2`、`XR_TEST_AUTO=1`、`XR_TEST_PERSIST=1`。该 harness 只会改动 `.xr-test/`，不会修改你的 DSH profile。
+场景开关：`XR_TEST_REVIEWER=accept|never|approve|hang|malformed`、`XR_TEST_MAX_ROUNDS=0..5`、`XR_TEST_REVIEWERS=2`、`XR_TEST_AUTO=1`、`XR_TEST_PERSIST=1`。`hang` 覆盖审阅者超时与释放，`malformed` 覆盖拒绝 schema 不合法的文本回退 verdict。该 harness 只会改动 `.xr-test/`，不会修改你的 DSH profile。
 
 贡献指南见 [CONTRIBUTING.md](./CONTRIBUTING.md)，设计与内部实现见 [docs/DESIGN.md](./docs/DESIGN.md)。相关插件与研究见 [docs/RELATED-WORK.md](./docs/RELATED-WORK.md)。
 
